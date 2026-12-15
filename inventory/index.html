@@ -34,7 +34,7 @@ td.pinned,th.pinned{left:var(--frozen-left,0px)}
  th.frozen-sku,td.frozen-sku{width:130px;min-width:130px;max-width:130px}
  th.frozen-product,td.frozen-product{width:150px;min-width:150px;max-width:150px}
 }
-</style><meta name="inventory-build" content="f5ef2f33bcc195e4f094f4513dbf74388a9aaddf6d7c6b51a0e8f059994550e8"></head><body>
+</style><meta name="inventory-build" content="34ebda724412b1a9beeb98b2b1cb9640171c571ed5ebc7da34f27a18c79b86e4"></head><body>
 <header><div class="brand"><b class="mark">库存</b><div><h1>海外仓库存工作台</h1><p>按已确认口径生成，按批次保留</p></div></div><div class="header-actions"><span id="connection">正在读取目录</span><button id="refresh">检查更新</button></div></header>
 <div class="shell"><aside><div class="nav-title">项目报表 <span id="projectCount"></span></div><nav id="projects" aria-label="库存项目"></nav><p class="nav-note">风险汇总按各项目最新已发布报表重算。各仓期次单列，历史版本可切换。</p></aside><main>
 <div id="alert" class="alert" role="alert" hidden></div><section class="report-heading"><div><div id="group" class="eyebrow">库存报表</div><h2 id="reportName">正在加载</h2></div><div class="actions"><label>查看版本<select id="version" aria-label="查看历史版本"></select></label><a id="download" class="primary" href="#">下载当前表CSV</a></div></section>
@@ -58,9 +58,10 @@ function appendReportPart(key,part){
 
 function waitForInline(key,signal,progress){
   return new Promise((resolve,reject)=>{
-    let timer;
+    let timer,backup;
     const cleanup=()=>{
       clearTimeout(timer);
+      backup?.abort();
       incomingReports.removeEventListener(key,check);
       signal.removeEventListener('abort',cancel);
     };
@@ -71,8 +72,13 @@ function waitForInline(key,signal,progress){
       if(typeof entry==='string')return finish(entry);
       progress(entry.data?.length||0,entry.inlineLength);
       clearTimeout(timer);
-      // Fall back to the independent report if the HTML stream stalls.
-      timer=setTimeout(()=>finish(entry),10000);
+      // Keep accepting streamed bytes while the fallback is in flight.
+      if(!backup)timer=setTimeout(()=>{
+        backup=new AbortController();
+        fetchReport(entry,backup.signal,progress).then(finish,error=>{
+          if(!backup.signal.aborted){cleanup();reject(error);}
+        });
+      },3000);
     }
     if(signal.aborted)return cancel();
     signal.addEventListener('abort',cancel,{once:true});
@@ -98,7 +104,7 @@ async function fetchReport(entry, signal, progress) {
           const timer=new AbortController();
           const cancel=()=>timer.abort();
           controller.signal.addEventListener('abort',cancel,{once:true});
-          const timeout=setTimeout(cancel,25000);
+          const timeout=setTimeout(cancel,entry.inlineLength?8000:25000);
           let block;
           try{
             const response=await fetch(entry.url,{headers,signal:timer.signal,cache:attempt?'reload':'force-cache'});
@@ -136,7 +142,9 @@ async function loadPackedReport(key,signal,progress) {
     if (!encoded) throw new Error('未找到该报表版本，请刷新页面后重试。');
     if (!('DecompressionStream' in window)) throw new Error('请使用新版 Chrome、Edge 或 Safari 打开工作台。');
     let bytes;
-    if (typeof encoded === 'string') {
+    if (encoded instanceof Uint8Array) {
+      bytes=encoded;
+    } else if (typeof encoded === 'string') {
       bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
     } else {
       bytes = await fetchReport(encoded,signal,progress);
