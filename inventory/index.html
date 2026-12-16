@@ -41,7 +41,7 @@ td.pinned,th.pinned{left:var(--frozen-left,0px)}
  th.frozen-sku,td.frozen-sku{width:130px;min-width:130px;max-width:130px}
  th.frozen-product,td.frozen-product{width:150px;min-width:150px;max-width:150px}
 }
-</style><meta name="inventory-build" content="60b10740ca42c41aaef5fb61978fa652f6475b857f9555c8e167b2e392bfbd13"></head><body>
+</style><meta name="inventory-build" content="0b0e4637fe251be674153cb47bc3c95486f56729490b2885e7b5524c6d326406"></head><body>
 <header><div class="brand"><b class="mark">库存</b><div><h1>海外仓库存工作台</h1><p>最新一期</p></div></div><div class="header-actions"><span id="connection">正在读取目录</span><button id="refresh">检查更新</button></div></header>
 <div class="shell"><aside><div class="nav-title">项目报表 <span id="projectCount"></span></div><nav id="projects" aria-label="库存项目"></nav></aside><main>
 <div id="alert" class="alert" role="alert" hidden></div><section class="report-heading"><div><div id="group" class="eyebrow">库存报表</div><h2 id="reportName">正在加载</h2></div><div class="actions"><select hidden id="version" aria-label="当前期次"></select><a id="download" class="primary" href="#">下载当前表CSV</a></div></section>
@@ -479,6 +479,14 @@ async function openProject(id,version){
   if(request!==S.request)return;
   const report=window.INVENTORY_REPORTS[key];
   if(!report?.sheets?.length)throw new Error('未找到该版本的数据。');
+  if(report.id==='middle')for(const s of report.sheets){
+   // The transit workbook leaves the calculated on-hand value unlabelled in H.
+   if(s.mapping.amount==null&&!s.headers[7]&&s.headers[3]==='中间仓成本'&&s.headers[4]==='中间仓库存'
+     &&s.rows.every(r=>numeric(r[7])&&Math.abs(r[3]*r[4]-r[7])<0.00001)){
+    s.headers[7]='中间仓库存金额';
+    s.mapping.amount=7;
+   }
+  }
   Object.assign(S,{project:id,version:v.version,report,dimension:report.defaultDimension||'',sheet:report.defaultSheet||'',page:0,sort:null});
   $('version').replaceChildren(...p.versions.map(x=>{const o=node('option','报表 '+x.reportPeriod+' · 发布 '+x.publishedAt.slice(5,16).replace('T',' '));o.value=x.version;return o;}));
   $('version').value=v.version;$('download').href='#';$('download').removeAttribute('download');history.replaceState(null,'','#project='+id);
